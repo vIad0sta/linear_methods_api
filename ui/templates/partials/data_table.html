@@ -1,0 +1,35 @@
+{% set limit = 50 %}
+{% if data.theta %}<p>Істинні коефіцієнти: <code>{% for t in data.theta %}{{ t|num(3) }}{% if not loop.last %}; {% endif %}{% endfor %}</code></p>{% endif %}
+{% if data.mmpp %}<p>Істинні коефіцієнти для методу з обмеженнями ММПП (за модулем): <code>{% for t in data.mmpp.theta %}{{ t|num(3) }}{% if not loop.last %}; {% endif %}{% endfor %}</code></p>{% endif %}
+<div class="overflow-auto">
+<table class="compact">
+  <thead>
+    <tr>
+      <th>№</th>
+      {% set no_intercept = data.intercept is sameas false %}
+      {% for j in range(data.A[0]|length) %}<th>{{ 'Змінна ' ~ (j + 1) if no_intercept else ('Вільний член' if j == 0 else 'Змінна ' ~ j) }}</th>{% endfor %}
+      <th>Відгук</th>
+      {% if data.mmpp %}<th>Відгук (дані ММПП)</th>{% endif %}
+      {% if data.E %}<th>Випадкова величина</th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in data.A[:limit] %}
+    {% set i = loop.index0 %}
+    <tr>
+      <td>{{ i + 1 }}</td>
+      {% for v in row %}<td>{{ v|num(3) }}</td>{% endfor %}
+      <td>{{ data.y[i]|num(3) }}</td>
+      {% if data.mmpp %}<td>{{ data.mmpp.y[i]|num(3) }}</td>{% endif %}
+      {% if data.E %}<td>{{ data.E[i]|num(3) }}</td>{% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if data.A|length > limit %}<small class="muted">Показано {{ limit }} з {{ data.A|length }} спостережень.</small>{% endif %}
+{% if data.preference_matrix %}
+<p><strong>Матриця переваг</strong></p>
+<pre>{% for row in data.preference_matrix %}{{ row|join(' ') }}
+{% endfor %}</pre>
+{% endif %}

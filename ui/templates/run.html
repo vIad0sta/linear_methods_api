@@ -1,0 +1,197 @@
+{% extends 'base.html' %}
+{% set section = 'run' %}
+{% block title %}Новий експеримент{% endblock %}
+{% block content %}
+<hgroup>
+  <h1>Новий експеримент</h1>
+  <p>Один запуск на даних користувача (оперативний режим) або серія повторень на згенерованих даних (дослідницький).</p>
+</hgroup>
+
+<div class="run-layout">
+  <form id="run-form" hx-post="/ui/validate" hx-trigger="change delay:400ms, load" hx-target="#report"
+        hx-encoding="multipart/form-data" onsubmit="event.preventDefault()">
+
+    <fieldset>
+      <legend>Методи</legend>
+      {% for plugin in PLUGINS.values() %}
+      <label title="Підрозділ {{ plugin.section }}{% if plugin.nonnegative_only %}; лише невід'ємні коефіцієнти{% endif %}">
+        <input type="checkbox" name="methods" value="{{ plugin.id }}" {% if plugin.id in ('ols', 'lad') %}checked{% endif %}>
+        {{ plugin.name }}
+      </label>
+      {% endfor %}
+    </fieldset>
+
+    <fieldset>
+      <legend>Джерело даних</legend>
+      <label><input type="radio" name="data_source" value="generated" checked> Генерація (активний експеримент)</label>
+      <label><input type="radio" name="data_source" value="provided"> Дані користувача</label>
+    </fieldset>
+
+    <fieldset data-source="generated">
+      <legend>Генерація даних</legend>
+      <div class="grid">
+        <label>Кількість коефіцієнтів (без вільного члена)
+          <input type="number" name="num_coefficients" value="5" min="1" max="50" required>
+        </label>
+        <label>Кратність кількості спостережень
+          <select name="n_multiplier">
+            {% for k in range(2, 6) %}<option value="{{ k }}" {% if k == 3 %}selected{% endif %}>{{ k }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Кількість спостережень (замість кратності)
+          <input type="number" name="n" min="1" placeholder="необов'язково">
+        </label>
+      </div>
+      <small class="muted">Вільний член додається автоматично: при 5 коефіцієнтах модель має 6 коефіцієнтів
+        (крім моделі без вільного члена). Кратність показує, у скільки разів спостережень більше, ніж усіх
+        коефіцієнтів моделі (наприклад, 6 коефіцієнтів і кратність 3 — 18 спостережень).</small>
+      <div class="grid">
+        <label>Коефіцієнти за модулем: від <input type="number" step="any" name="theta_min" value="1"></label>
+        <label>до <input type="number" step="any" name="theta_max" value="10"></label>
+        <label>Вхідні змінні: від <input type="number" step="any" min="0" name="x_min" value="1"></label>
+        <label>до <input type="number" step="any" min="0" name="x_max" value="10"></label>
+      </div>
+      <div class="grid">
+        <label>Фіксований вільний член <input type="number" step="any" name="theta0" id="theta0" placeholder="необов'язково"></label>
+        <label>Частка коефіцієнтів із відомим знаком (для МСМ з обмеженнями на знаки)
+          <input type="number" step="any" min="0" max="1" name="known_signs_share" value="1">
+        </label>
+      </div>
+      <label>
+        <input type="checkbox" name="positive_only" role="switch">
+        Невід'ємні коефіцієнти (для МНК, МСМ і МСМ з обмеженнями на знаки)
+      </label>
+      <label>
+        <input type="checkbox" name="no_intercept" role="switch">
+        Модель без вільного члена
+      </label>
+      <p class="notice" id="separate-data-warning" hidden>
+        <strong>Увага: методи працюватимуть на різних даних.</strong> Методу з обмеженнями ММПП потрібні невід'ємні
+        коефіцієнти, тому він отримає окремі дані — ті самі вхідні змінні й значення випадкової величини, але коефіцієнти за модулем.
+        Решта обраних методів працюватиме на даних з випадковими знаками коефіцієнтів, тож їхні міри порівнянь
+        отримано на різних даних. Частка перемог ММПП над МНК рахується за МНК на даних ММПП. Щоб усі методи
+        працювали на однакових даних, увімкніть «Невід'ємні коефіцієнти».
+      </p>
+      <small class="muted">Модуль кожного коефіцієнта береться з інтервалу, а знак — випадковий; перемикач робить
+        усі коефіцієнти, разом із вільним членом, невід'ємними. Для методу з обмеженнями ММПП коефіцієнти завжди
+        невід'ємні незалежно від перемикача. Вхідні змінні за постановкою задачі невід'ємні й беруться з інтервалу
+        рівномірно. Для методу з обмеженнями на знаки знак відомий для вказаної частки коефіцієнтів при вхідних
+        змінних (вибираються випадково); знак вільного члена не обмежується.<br>
+        Модель без вільного члена: відгук — зважена сума вхідних змінних без сталої.
+        Матриця плану не містить стовпця одиниць, кількість коефіцієнтів дорівнює кількості вхідних змінних,
+        а фіксований вільний член не задається. Модель спільна для всіх обраних методів. Експерти в методі
+        з обмеженнями ММПП порівнюють лише вхідні змінні — з вільним членом чи без нього.</small>
+    </fieldset>
+
+    <fieldset data-source="provided" hidden>
+      <legend>Дані користувача</legend>
+      <div class="file-field">
+        <span class="file-field-title">Файл даних у форматі JSON</span>
+        {# Стандартне поле приховане: його кнопку й підпис браузер малює мовою системи. #}
+        <div class="file-picker">
+          <input type="file" id="data-file" name="data_file" accept=".json,application/json" class="file-input">
+          <label for="data-file" role="button" class="secondary file-button">Вибрати файл</label>
+          <span id="data-file-name" class="muted" aria-live="polite">Файл не вибрано</span>
+        </div>
+      </div>
+      <label>…або структура даних у форматі JSON (вміст файлу з'являється тут, його можна редагувати)
+        <textarea id="data-json" name="data_json" rows="10" spellcheck="false" class="json-input"
+                  placeholder="Вставте структуру даних або натисніть «Вставити приклад»"></textarea>
+      </label>
+      <div class="actions">
+        <button type="button" class="outline secondary small insert-example" id="insert-example"
+                data-src="{{ url_for('ui-static', path='example_data.json') }}">Вставити приклад</button>
+        <a href="{{ url_for('ui-static', path='example_data.json') }}" download="example_data.json">Завантажити файл-приклад</a>
+      </div>
+      <div class="actions">
+        <button type="button" class="outline secondary small insert-example" id="insert-example-e"
+                data-src="{{ url_for('ui-static', path='example_data_E.json') }}">Вставити приклад з E</button>
+        <a href="{{ url_for('ui-static', path='example_data_E.json') }}" download="example_data_E.json">Завантажити приклад з E</a>
+      </div>
+      <details>
+        <summary>Опис структури даних</summary>
+        <ul class="data-keys">
+          <li><code>A</code> — <strong>матриця плану</strong> (обов'язково): кожен рядок — одне спостереження;
+            перший стовпець — одиниці (вільний член), далі значення вхідних змінних (невід'ємні).</li>
+          <li><code>y</code> — <strong>спостереження</strong>: значення відгуку, по одному на кожен рядок матриці плану.
+            Якщо задано <code>E</code>, <code>y</code> — значення відгуку без похибки.</li>
+          <li><code>theta_true</code> — замість спостережень: <strong>істинні коефіцієнти</strong>, по одному на кожен
+            стовпець матриці плану; відгук імітується з додаванням випадкової величини заданого розподілу, і тоді
+            обчислюється міра порівнянь.</li>
+          <li><code>E</code> — необов'язково: <strong>реалізація випадкової величини</strong>, задана окремо від
+            відгуку, по одному значенню на кожен рядок матриці плану. Система сама додає її до відгуку:
+            <code>y</code> + <code>E</code> або <code>A</code> · <code>theta_true</code> + <code>E</code>.
+            Розподіли й СКВ тоді не використовуються, кількість повторень — 1.</li>
+          <li><code>sign_constraints</code> — необов'язково: <strong>знаки коефіцієнтів</strong> для методу з обмеженнями
+            на знаки — <code>"+"</code>, <code>"-"</code> або <code>null</code> (без обмеження), по одному на стовпець.</li>
+          <li><code>preference_matrix</code> — необов'язково: <strong>матриця переваг експертів</strong> для методу
+            з обмеженнями ММПП; квадратна, розміром у кількість стовпців матриці плану; 1 у рядку i, стовпці j означає,
+            що фактор i важливіший за фактор j.</li>
+        </ul>
+        <p>Приклад (дві вхідні змінні, вісім спостережень):</p>
+        <pre class="json-example"><code>{{ example_data }}</code></pre>
+        <p>Приклад з реалізацією випадкової величини, заданою окремо (<code>y</code> — відгук без похибки,
+          спостереження = <code>y</code> + <code>E</code>):</p>
+        <pre class="json-example json-example-e"><code>{{ example_data_e }}</code></pre>
+      </details>
+    </fieldset>
+
+    <fieldset>
+      <legend>Випадковий фактор</legend>
+      <div class="distributions">
+        {% for d in distributions %}
+        <label><input type="checkbox" name="distributions" value="{{ d }}" {% if d == 'normal' %}checked{% endif %}> {{ d|dist }}</label>
+        {% endfor %}
+      </div>
+      <label>Середньоквадратичне відхилення (СКВ, одне або кілька значень)
+        <input name="sigmas" value="2" placeholder="0.5 1 2 4" inputmode="decimal">
+      </label>
+      <small class="muted">Для рівномірного розподілу відрізок обчислюється за СКВ: від −СКВ × √3 до СКВ × √3,
+        тобто випадкова величина з рівномірним розподілом має те саме СКВ, що й з нормальним. «Сума розподілів» —
+        сума нормальної та рівномірної складових із цим СКВ.<br>
+        Кілька розподілів і значень СКВ утворюють сітку: експеримент виконується для кожної комбінації.
+        Для готових спостережень випадкова величина не імітується — зніміть розподіли й очистіть поле СКВ.
+        Якщо в даних користувача задано реалізацію випадкової величини (<code>E</code>), розподіли й СКВ не використовуються.</small>
+    </fieldset>
+
+    <details>
+      <summary>Експертні переваги (ММПП)</summary>
+      <small class="muted">Для згенерованих даних переваги експертів синтезуються за істинними коефіцієнтами
+        з указаними частками пропусків і помилок. Для даних користувача матриця переваг задається у структурі даних.</small>
+      <div class="grid">
+        <label>Частка пропусків експерта <input type="number" step="any" min="0" max="1" name="sparsity" value="0"></label>
+        <label>Частка помилок експерта <input type="number" step="any" min="0" max="1" name="error_rate" value="0"></label>
+      </div>
+    </details>
+
+    <fieldset>
+      <legend>Серія</legend>
+      <div class="grid">
+        <label>Кількість повторень <input type="number" name="repetitions" value="50" min="1" max="200"></label>
+        <label>Поріг точності <input type="number" step="any" name="accuracy_threshold" value="0.12"></label>
+        <label>Початкове значення генератора <input type="number" name="seed" min="0" placeholder="випадкове"></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Збереження</legend>
+      <div class="grid">
+        <label><input type="checkbox" name="save" role="switch"> Зберегти експеримент</label>
+        <label><input type="checkbox" name="return_data" role="switch"> Показати дані першого повторення</label>
+      </div>
+      <input name="name" placeholder="Назва експерименту (необов'язково)">
+    </fieldset>
+
+    <div class="actions">
+      <button type="button" hx-post="/ui/run" hx-target="#results">Запустити</button>
+      <button type="button" class="secondary" hx-post="/ui/generate" hx-target="#results">Лише згенерувати дані</button>
+    </div>
+  </form>
+
+  <aside>
+    <article id="report" class="report" aria-live="polite"></article>
+  </aside>
+</div>
+
+<section id="results" aria-live="polite"></section>
+{% endblock %}

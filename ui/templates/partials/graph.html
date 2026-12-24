@@ -1,0 +1,31 @@
+{% if graph.is_acyclic %}
+<p class="ok">✓ {{ graph.message }}</p>
+{% else %}
+<p class="bad">✗ {{ graph.message }}</p>
+<ul>
+  {% for cycle in graph.cycles %}
+  <li>{% for v in cycle %}фактор {{ v }} → {% endfor %}фактор {{ cycle[0] }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if graph.edges %}
+<p><strong>Переваги</strong> ({{ graph.edges|length }}):
+  {% for e in graph.edges %}<code>фактор {{ e['from'] }} важливіший за фактор {{ e['to'] }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+</p>
+{% else %}
+<p class="muted">Переваг немає.</p>
+{% endif %}
+{% if graph.constraints %}
+<p><strong>Обмеження на коефіцієнти у матричному вигляді</strong></p>
+<small class="muted">Кожен рядок: сума (коефіцієнт × множник) не більша за праву частину.</small>
+<div class="overflow-auto">
+<table class="compact">
+  <thead><tr>{% for v in graph.nodes %}<th>Коефіцієнт {{ v }}</th>{% endfor %}<th>Права частина</th></tr></thead>
+  <tbody>
+    {% for row in graph.constraints.B %}
+    <tr>{% for v in row %}<td>{{ v|int }}</td>{% endfor %}<td>{{ graph.constraints.b[loop.index0]|int }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

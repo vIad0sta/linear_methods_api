@@ -1,0 +1,111 @@
+:root {
+  --ok: #2e7d32;
+  --bad: #c62828;
+  --best-bg: rgba(46, 125, 50, 0.08);
+  --warn: #b45309;
+  --warn-bg: rgba(180, 83, 9, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ok: #81c784;
+    --bad: #ef9a9a;
+    --best-bg: rgba(129, 199, 132, 0.12);
+    --warn: #fbbf24;
+    --warn-bg: rgba(251, 191, 36, 0.1);
+  }
+}
+
+.muted { color: var(--pico-muted-color); }
+.ok { color: var(--ok); }
+.bad { color: var(--bad); }
+
+/* Застереження (напр., методи працюють на різних даних). */
+.notice {
+  border-left: 4px solid var(--warn);
+  background: var(--warn-bg);
+  padding: 0.6rem 0.8rem;
+  font-size: 0.9rem;
+}
+.notice strong { color: var(--warn); }
+
+.run-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--pico-spacing);
+  align-items: start;
+}
+.run-layout aside { position: sticky; top: var(--pico-spacing); }
+@media (max-width: 900px) {
+  .run-layout { grid-template-columns: minmax(0, 1fr); }
+  .run-layout aside { position: static; }
+}
+
+.report:empty { display: none; }
+.report-status { font-weight: 600; margin: 0; }
+/* У бічній колонці Pico прибирає маркери списків -- повертаємо, щоб помилки читалися окремо. */
+.report .issues { list-style: disc; padding-left: 1.1rem; margin: 0.6rem 0 0; }
+.report .issues li { display: list-item; list-style: inherit; padding: 0; margin-bottom: 0.5rem; }
+.report .issues li:last-child { margin-bottom: 0; }
+.report .issues strong { font-weight: 600; }
+.issues code { white-space: normal; }
+
+.json-input, .json-example { font-family: var(--pico-font-family-monospace); font-size: 0.85rem; }
+.data-keys li { margin-bottom: 0.4rem; }
+
+/* Поля в рядку сітки: підпис зверху, поле вводу притиснуте до низу рядка, тож поля стоять
+   на одній лінії незалежно від того, у скільки рядків переноситься підпис.
+   Підписи з перемикачами й чекбоксами мають власну розкладку (поле поруч із текстом). */
+.grid > label:not(:has(input[type="checkbox"], input[type="radio"])) {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+/* Вибір файлу з українськими підписами: стандартне поле приховане, але доступне з клавіатури. */
+.file-field { margin-bottom: var(--pico-spacing); }
+.file-field-title { display: block; margin-bottom: calc(var(--pico-spacing) * 0.375); }
+.file-picker { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.file-picker .file-button { width: auto; margin: 0; }
+.file-input:focus-visible + .file-button { outline: 2px solid var(--pico-primary-focus); outline-offset: 2px; }
+
+.distributions { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+.distributions label { width: auto; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: var(--pico-spacing); }
+.actions button, .actions [role="button"] { width: auto; margin-bottom: 0; }
+
+tr.best td { background: var(--best-bg); }
+td.best-cell { background: var(--best-bg); font-weight: 600; }
+table.compact { font-size: 0.85rem; }
+table.compact td, table.compact th { padding: 0.25rem 0.5rem; white-space: nowrap; }
+td code { white-space: normal; }
+
+.chart { position: relative; height: 320px; margin: var(--pico-spacing) 0; }
+
+.error-box { border-left: 4px solid var(--bad); }
+.best-model { border-left: 4px solid var(--ok); }
+
+button.small { padding: 0.25rem 0.6rem; font-size: 0.85rem; width: auto; margin-bottom: 0; }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.pager div { display: flex; gap: 0.5rem; }
+
+.page-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  margin: 0;
+  border-radius: 0;
+  z-index: 10;
+}
+.htmx-indicator { display: none; }
+.htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: block; }

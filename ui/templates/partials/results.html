@@ -1,0 +1,93 @@
+<article>
+  <header>
+    <strong>{{ 'Результати запуску' if view.single else 'Результати серії' }}</strong>
+    <span class="muted">· початкове значення генератора: {{ response.seed if response.seed is not none else '—' }}</span>
+    {% if grid %}<span class="muted">· {{ grid.rows|length }} комбінацій розподілу та СКВ</span>{% endif %}
+    {% if response.parent_id %}
+      · збережено як повторний запуск: <a href="/ui/experiments/{{ response.experiment_id }}">відкрити повтор</a>
+    {% elif response.experiment_id %}
+      · збережено: <a href="/ui/experiments/{{ response.experiment_id }}">відкрити експеримент</a>
+    {% endif %}
+  </header>
+
+  {% if response.separate_mmpp_data %}
+  <p class="notice"><strong>Методи працювали на різних даних.</strong> Метод з обмеженнями ММПП отримав окремі
+    дані з невід'ємними коефіцієнтами (ті самі вхідні змінні й значення випадкової величини, коефіцієнти за модулем), решта методів — дані з
+    випадковими знаками коефіцієнтів. Тому міри порівнянь ММПП та інших методів отримано на різних даних; частку
+    перемог ММПП над МНК пораховано за МНК на даних ММПП.</p>
+  {% endif %}
+
+  {% if grid %}
+  {# --- Сітка розподілів і СКВ: зведення, графіки, деталі кожної комбінації --- #}
+  <p class="muted">У кожному повторенні всі комбінації мають однакові коефіцієнти, вхідні змінні та переваги експертів — відрізняються лише розподіл і СКВ випадкової величини.</p>
+  <div class="overflow-auto">
+  <table class="striped grid-summary">
+    <thead>
+      <tr>
+        <th>Розподіл</th><th>СКВ</th>
+        {% for m in grid.methods %}<th>{{ m|method }}</th>{% endfor %}
+        <th>Найкращий метод</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in grid.rows %}
+      <tr>
+        <td>{{ row.distribution|dist }}</td>
+        <td>{{ row.sigma|num(2) }}</td>
+        {% for m in grid.methods %}
+        <td {% if m == row.best_method %}class="best-cell"{% endif %}>{{ row['values'][m]|num }}</td>
+        {% endfor %}
+        <td>{{ row.best_method|method }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <small class="muted">{{ 'Міра порівнянь одиночного запуску' if grid.single else 'Середня міра порівнянь серії' }}; менше — краще.</small>
+
+  {% for chart in grid.charts %}
+  <figure class="chart">
+    <canvas id="{{ chart.id }}" aria-label="{{ chart.title }}"></canvas>
+  </figure>
+  <script>renderChart({{ chart.id|tojson }}, {{ chart|tojson }});</script>
+  {% endfor %}
+
+  {% for row in grid.rows %}
+  <details>
+    <summary>Розподіл «{{ row.distribution|dist }}», СКВ = {{ row.sigma|num(2) }}{% if row.best_method %} — найкращий: {{ row.best_method|method }}{% endif %}</summary>
+    {% with results = row.results, view = row.view %}{% include 'partials/results_table.html' %}{% endwith %}
+  </details>
+  {% endfor %}
+
+  {% else %}
+  {# --- Одна комбінація --- #}
+  {% if view.best %}
+  <p>Найменша міра порівнянь: <strong>{{ view.best|method }}</strong>.</p>
+  {% elif view.single %}
+  <p class="muted">Істинні коефіцієнти невідомі, тому міра порівнянь не обчислюється.</p>
+  {% endif %}
+
+  {% with results = response.results %}{% include 'partials/results_table.html' %}{% endwith %}
+
+  {% if view.chart %}
+  <figure class="chart">
+    <canvas id="{{ view.chart_id }}" aria-label="{{ view.chart.title }}"></canvas>
+  </figure>
+  <script>renderChart({{ view.chart_id|tojson }}, {{ view.chart|tojson }});</script>
+  {% endif %}
+  {% endif %}
+
+  {% if response.data %}
+  <details>
+    <summary>Дані{% if grid %} першої комбінації{% endif %}{% if not view.single %} (перше повторення){% endif %}</summary>
+    {% with data = response.data %}{% include 'partials/data_table.html' %}{% endwith %}
+  </details>
+  {% endif %}
+
+  {% if response.graph %}
+  <details>
+    <summary>Граф переваг ММПП</summary>
+    {% with graph = response.graph %}{% include 'partials/graph.html' %}{% endwith %}
+  </details>
+  {% endif %}
+</article>

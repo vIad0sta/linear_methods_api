@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+{% set section = 'experiments' %}
+{% block title %}Не знайдено{% endblock %}
+{% block content %}
+<h1>Експеримент не знайдено</h1>
+{% include 'partials/error.html' %}
+<a href="/ui/experiments" role="button" class="outline">До списку експериментів</a>
+{% endblock %}

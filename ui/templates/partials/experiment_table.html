@@ -1,0 +1,37 @@
+{% if listing['items'] %}
+<div class="overflow-auto">
+<table class="striped">
+  <thead>
+    <tr><th>Назва</th><th>Режим</th><th>Методи</th><th>Найкращий метод</th><th>Початкове значення генератора</th><th>Створено (UTC)</th></tr>
+  </thead>
+  <tbody>
+    {% for e in listing['items'] %}
+    {% set best = e.summary.best_method %}
+    <tr id="row-{{ e.id }}">
+      <td><a href="/ui/experiments/{{ e.id }}">{{ e.name }}</a>{% if e.parent_id %} <small class="muted">повтор</small>{% endif %}</td>
+      <td>{{ MODE_NAMES.get(e.mode, e.mode) }}</td>
+      <td>{% for m in e.methods %}{{ m|method }}{% if not loop.last %}; {% endif %}{% endfor %}</td>
+      <td>{% if best %}<strong>{{ best|method }}</strong>{% if e.summary.mean_measure.get(best) is not none %} <small class="muted">{{ e.summary.mean_measure[best]|num }}</small>{% endif %}{% else %}—{% endif %}</td>
+      <td>{{ e.seed if e.seed is not none else '—' }}</td>
+      <td>{{ e.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<nav class="pager">
+  <small class="muted">Усього: {{ listing.total }} · сторінка {{ page }} з {{ pages }}</small>
+  <div>
+    {% if page > 1 %}
+    <button class="outline small" hx-get="/ui/experiments/table?page={{ page - 1 }}&mode={{ mode }}&method={{ method }}&kind={{ kind }}"
+            hx-target="#experiment-table">← Назад</button>
+    {% endif %}
+    {% if page < pages %}
+    <button class="outline small" hx-get="/ui/experiments/table?page={{ page + 1 }}&mode={{ mode }}&method={{ method }}&kind={{ kind }}"
+            hx-target="#experiment-table">Далі →</button>
+    {% endif %}
+  </div>
+</nav>
+{% else %}
+<p class="muted">Експериментів не знайдено. Запустіть дослідження зі збереженням на сторінці <a href="/ui">«Новий експеримент»</a>.</p>
+{% endif %}

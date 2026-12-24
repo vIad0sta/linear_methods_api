@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% set section = 'mmpp' %}
+{% block title %}Граф ММПП{% endblock %}
+{% block content %}
+<hgroup>
+  <h1>Граф переваг (ММПП)</h1>
+  <p>Пошук циклів і формування обмежень «коефіцієнт важливішого фактора не менший за коефіцієнт менш важливого».
+     Заповніть матрицю переваг <em>або</em> впорядкування експертів.</p>
+</hgroup>
+
+<form hx-post="/ui/mmpp/graph" hx-target="#graph" onsubmit="event.preventDefault()" hx-trigger="submit">
+  <div class="grid">
+    <label>Колективна матриця переваг
+      <textarea name="preference_matrix" rows="5" placeholder="0 1 1&#10;0 0 1&#10;0 0 0"></textarea>
+    </label>
+    <label>Впорядкування експертів (рядок — експерт, фактори від найважливішого)
+      <textarea name="expert_rankings" rows="5" placeholder="0 1 2&#10;0 1 2&#10;0 2 1"></textarea>
+    </label>
+  </div>
+  <label>Кількість факторів (для впорядкувань)
+    <input type="number" name="num_factors" min="2" placeholder="3">
+  </label>
+  <button type="submit">Побудувати граф</button>
+</form>
+
+<section id="graph" aria-live="polite"></section>
+{% endblock %}

@@ -1,0 +1,8 @@
+<article>
+  <header><strong>Згенеровані дані</strong> <span class="muted">· початкове значення генератора: {{ data.seed }}</span></header>
+  {% if data.mmpp %}
+  <p class="notice"><strong>Для методу з обмеженнями ММПП — окремі дані:</strong> ті самі вхідні змінні й значення випадкової величини,
+    але коефіцієнти за модулем і перерахований відгук; решта методів працюватиме на даних з випадковими знаками.</p>
+  {% endif %}
+  {% include 'partials/data_table.html' %}
+</article>

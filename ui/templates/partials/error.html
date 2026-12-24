@@ -1,0 +1,4 @@
+<article class="error-box" role="alert" data-code="{{ error.code }}">
+  <strong>Помилка:</strong> {{ error.message }}
+  {% if error.field %}<br><small>Поле: {{ error.field|field }}</small>{% endif %}
+</article>

@@ -1,0 +1,69 @@
+# PostgreSQL для сховища експериментів і pgAdmin для перегляду БД.
+#
+#   cp .env.example .env        # задати паролі
+#   docker compose up -d
+#   python main.py              # DATABASE_URL береться з .env
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: linear_methods_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-linear_methods}
+      POSTGRES_USER: ${POSTGRES_USER:-linear_methods}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD у файлі .env}
+      TZ: UTC
+    ports:
+      # Лише локальний доступ; змініть на "${POSTGRES_PORT}:5432", якщо БД потрібна ззовні.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Веб-інтерфейс до БД: http://localhost:5050 (логін -- PGADMIN_EMAIL / PGADMIN_PASSWORD).
+  # Сервер linear_methods уже зареєстровано; пароль БД pgAdmin запитає під час першого підключення.
+  pgadmin:
+    image: dpage/pgadmin4:9
+    container_name: linear_methods_pgadmin
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@example.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?Задайте PGADMIN_PASSWORD у файлі .env}
+      PGADMIN_CONFIG_UPGRADE_CHECK_ENABLED: "False"
+    ports:
+      - "127.0.0.1:${PGADMIN_PORT:-5050}:80"
+    configs:
+      - source: pgadmin_servers
+        target: /pgadmin4/servers.json
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+
+configs:
+  # Імпортується лише під час першого запуску (поки том pgadmin_data порожній).
+  pgadmin_servers:
+    content: |
+      {
+        "Servers": {
+          "1": {
+            "Name": "linear_methods",
+            "Group": "Servers",
+            "Host": "db",
+            "Port": 5432,
+            "MaintenanceDB": "${POSTGRES_DB:-linear_methods}",
+            "Username": "${POSTGRES_USER:-linear_methods}",
+            "SSLMode": "prefer"
+          }
+        }
+      }
+
+volumes:
+  pgdata:
+  pgadmin_data:

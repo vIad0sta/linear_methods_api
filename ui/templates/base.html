@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}БЛР{% endblock %} · Багатовимірна лінійна регресія</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.0.6/css/pico.min.css">
+  <link rel="stylesheet" href="{{ url_for('ui-static', path='app.css') }}?v={{ asset_version('app.css') }}">
+  <script src="https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <!-- Без defer: renderChart має бути визначена до вбудованих скриптів сторінки. -->
+  <script src="{{ url_for('ui-static', path='app.js') }}?v={{ asset_version('app.js') }}"></script>
+</head>
+<body hx-indicator=".page-progress">
+  <header class="container">
+    <nav>
+      <ul><li><strong>Побудова БЛР</strong></li></ul>
+      <ul>
+        {% set section = section|default('') %}
+        <li><a href="/ui" {% if section == 'run' %}aria-current="page"{% endif %}>Новий експеримент</a></li>
+        <li><a href="/ui/experiments" {% if section == 'experiments' %}aria-current="page"{% endif %}>Експерименти</a></li>
+        <li><a href="/docs" target="_blank" rel="noopener">API</a></li>
+      </ul>
+    </nav>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+  <progress class="htmx-indicator page-progress" aria-label="Обчислення…"></progress>
+</body>
+</html>

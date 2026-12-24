@@ -1,0 +1,1155 @@
+openapi: 3.0.3
+info:
+  title: API програмного забезпечення побудови багатовимірної лінійної регресії
+  version: 1.0.0
+  description: |
+    Програмний інтерфейс прямої взаємодії із сервером ПЗ побудови БЛР з використанням
+    моделей лінійного програмування та модифікованого методу парних порівнянь (ММПП).
+
+    Архітектура: модульний моноліт з microkernel-плагінами. Алгоритми підрозділу 2.1
+    підключаються до мікроядра як плагіни; браузерний інтерфейс і цей API є
+    рівноправними точками входу до одного застосунку.
+
+    **Загальні правила**
+    - Усі тіла запитів і відповідей мають формат `application/json`.
+    - Необов'язковий параметр `seed` задає початковий стан генератора псевдовипадкових
+      чисел. Якщо його не передано, сервер генерує його сам і повертає у відповіді,
+      що забезпечує відтворюваність експерименту. Допустимі значення: 0 ≤ seed ≤ 2⁶³−1.
+    - Обмеження розмірності: кількість вхідних змінних `r` від 1 до 50, кількість
+      спостережень `n` — не менше 1 (верхньої межі немає), кількість повторень `repetitions`
+      від 1 до 200.
+    - Експеримент може охоплювати сітку розподілів і рівнів шуму (`noise.distributions` ×
+      `noise.sigmas`): до 3 розподілів і 10 значень σ, а комбінацій × повторень — не більше 5000.
+    - Повтори статистичного експерименту виконуються послідовно в межах застосунку.
+    - Помилки валідації повертаються з кодом 400 у форматі `Error`.
+servers:
+  - url: http://localhost:8000
+    description: Локальне розгортання
+tags:
+  - name: methods
+    description: Алгоритми (плагіни мікроядра) та рекомендація методу
+  - name: mmpp
+    description: Модифікований метод парних порівнянь
+  - name: experiments
+    description: Запуск і збереження експериментів
+
+paths:
+  /methods:
+    get:
+      tags: [methods]
+      operationId: listMethods
+      summary: Список алгоритмів
+      description: Повертає всі алгоритми, зареєстровані в мікроядрі, з умовами їх застосовності.
+      responses:
+        '200':
+          description: Перелік алгоритмів
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MethodInfo'
+
+  /methods/best:
+    get:
+      tags: [methods]
+      operationId: recommendMethod
+      summary: Рекомендація методу
+      description: |
+        Визначає найкращий алгоритм на основі результатів
+        проведеного дослідження для заданих параметрів задачі.
+        Враховуються комбінації розподіл × σ збережених експериментів із тим самим
+        розподілом і близьким σ; повторні запуски не враховуються (їхні результати
+        збігаються з оригіналом). Користувач може обрати інший метод самостійно.
+      parameters:
+        - name: num_variables
+          in: query
+          required: true
+          description: Кількість вхідних змінних r
+          schema: { type: integer, minimum: 1, maximum: 50 }
+        - name: n_multiplier
+          in: query
+          required: true
+          description: Кратність співвідношення n/(r+1)
+          schema: { type: integer, minimum: 2, maximum: 5 }
+        - name: noise_distribution
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/NoiseDistribution' }
+        - name: sigma
+          in: query
+          required: true
+          description: Середньоквадратичне відхилення випадкового фактора
+          schema: { type: number, minimum: 0 }
+        - name: has_sign_info
+          in: query
+          description: Чи відомі знаки коефіцієнтів
+          schema: { type: boolean, default: false }
+        - name: has_expert_info
+          in: query
+          description: Чи є експертні переваги
+          schema: { type: boolean, default: false }
+        - name: nonnegative
+          in: query
+          description: Чи є коефіцієнти θ невід'ємними
+          schema: { type: boolean, default: false }
+        - name: sparsity
+          in: query
+          description: Імовірність відсутності судження експерта
+          schema: { type: number, minimum: 0, maximum: 1 }
+        - name: error_rate
+          in: query
+          description: Імовірність помилки експерта
+          schema: { type: number, minimum: 0, maximum: 1 }
+        - name: include_intercept
+          in: query
+          description: |
+            Модель з вільним членом (true, за замовчуванням) чи без нього (false, приклад 2);
+            враховуються лише експерименти з такою самою моделлю
+          schema: { type: boolean, default: true }
+      responses:
+        '200':
+          description: Рекомендація
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recommendation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: |
+            У сховищі немає близьких експериментів (код `NOT_ENOUGH_DATA`).
+            Спершу проведіть дослідження через `POST /experiments/run`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /mmpp/graph:
+    post:
+      tags: [mmpp]
+      operationId: buildPreferenceGraph
+      summary: Граф переваг, пошук циклів, формування обмежень
+      description: |
+        Будує орієнтований граф переваг факторів, перевіряє відсутність орієнтованих
+        циклів (алгоритм Джонсона, `networkx.simple_cycles`) і за відсутності циклів
+        формує систему лінійних обмежень θᵢ ≥ θⱼ у вигляді Bθ ≤ b.
+        Якщо цикли виявлено, `constraints = null`, а `cycles` містить цикли для аналізу
+        суперечливості експертної інформації.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GraphRequest'
+            examples:
+              byMatrix:
+                summary: Колективна матриця переваг
+                value:
+                  preference_matrix:
+                    - [0, 1, 1]
+                    - [0, 0, 1]
+                    - [0, 0, 0]
+              byRankings:
+                summary: Індивідуальні впорядкування експертів
+                value:
+                  expert_rankings:
+                    - [0, 1, 2]
+                    - [0, 1, 2]
+                    - [0, 2, 1]
+                  num_factors: 3
+      responses:
+        '200':
+          description: Результат побудови графа
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /experiments/run:
+    post:
+      tags: [experiments]
+      operationId: runExperiment
+      summary: Запуск дослідження (оперативний і дослідницький режими)
+      description: |
+        Єдина точка запуску обчислень. Передається рівно одне з полів:
+        `experiment_id` (повторний запуск збереженого експерименту) або `config` (новий запуск).
+
+        **Повторний запуск** використовує збережену конфігурацію й seed і зберігається як
+        окремий експеримент із посиланням на оригінал (`parent_id`, назва «<назва> (повтор N)»);
+        оригінал не змінюється. Повтор повтору також посилається на оригінал. Виняток —
+        експеримент без результатів (наприклад, імпортована конфігурація): його перший запуск
+        заповнює сам експеримент (якщо seed не було, він призначається й зберігається).
+
+        **Три варіанти відповіді залежно від прапорців у `config`:**
+        - `validate_only: true` повертає `ValidationReport` (код 200 завжди, навіть для
+          некоректних даних). Використовується інтерфейсом для перевірки полів.
+        - `generate_only: true` повертає `GeneratedData` без обчислень.
+        - Звичайний запуск повертає `RunResult`. Перед обчисленнями виконується та сама
+          перевірка; при помилці повертається код 400.
+
+        Прапорці `validate_only` та `generate_only` взаємовиключні.
+
+        **Оперативний режим** (`repetitions = 1`, `data_source = provided`) будує регресію
+        на даних користувача. **Дослідницький режим** (`repetitions > 1`) виконує серію
+        повторень зі статистичними характеристиками.
+
+        **Сітка розподіл × σ.** Якщо в `noise` задано `distributions` і/або `sigmas`,
+        експеримент виконується для кожної комбінації; результати кожної — у `grid`.
+        Повторення з однаковим номером у всіх комбінаціях мають однакові θ, x і переваги
+        експертів і відрізняються лише шумом. `results`, `data` і `graph` (а також
+        відповідь `generate_only`) стосуються першої комбінації.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunRequest'
+            examples:
+              research:
+                summary: Дослідницький режим із генерацією даних
+                value:
+                  config:
+                    methods: [ols, lad, lad_signs]
+                    data_source: generated
+                    generation:
+                      num_variables: 5
+                      n_multiplier: 3
+                      theta_interval: [-10, 10]
+                      x_interval: [1, 10]
+                    noise: { distribution: normal, sigma: 2 }
+                    repetitions: 100
+                    seed: 42
+                    save: true
+                    name: Порівняння МНК і МСМ
+              grid:
+                summary: Сітка розподілів і рівнів шуму
+                value:
+                  config:
+                    methods: [ols, lad, lad_signs]
+                    data_source: generated
+                    generation:
+                      num_variables: 5
+                      n_multiplier: 3
+                      theta_interval: [1, 10]
+                      x_interval: [1, 10]
+                    noise:
+                      distributions: [normal, uniform, mixed]
+                      sigmas: [0.5, 1, 2, 4]
+                    repetitions: 100
+                    seed: 42
+                    save: true
+                    name: Точність методів залежно від шуму
+              operational:
+                summary: Оперативний режим на власних даних
+                value:
+                  config:
+                    methods: [lad]
+                    data_source: provided
+                    data:
+                      A: [[1, 2.0, 3.1], [1, 2.5, 3.0], [1, 3.1, 4.2], [1, 4.0, 4.4]]
+                      y: [10.2, 11.0, 13.8, 15.1]
+                    repetitions: 1
+              validateOnly:
+                summary: Лише перевірка даних
+                value:
+                  config:
+                    methods: [lad_mmpp]
+                    data_source: generated
+                    generation:
+                      num_variables: 4
+                      n_multiplier: 3
+                      theta_interval: [1, 5]
+                      x_interval: [1, 10]
+                      positive_only: true
+                    noise: { distribution: normal, sigma: 1 }
+                    repetitions: 50
+                    validate_only: true
+      responses:
+        '200':
+          description: |
+            Залежно від прапорців: `ValidationReport`, `GeneratedData` або `RunResult`.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationReport'
+                  - $ref: '#/components/schemas/GeneratedData'
+                  - $ref: '#/components/schemas/RunResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Експеримент із заданим `experiment_id` не знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /experiments:
+    get:
+      tags: [experiments]
+      operationId: listExperiments
+      summary: Список збережених експериментів
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: mode
+          in: query
+          description: Фільтр за режимом
+          schema: { $ref: '#/components/schemas/ExperimentMode' }
+        - name: method
+          in: query
+          description: Фільтр за алгоритмом
+          schema: { $ref: '#/components/schemas/MethodId' }
+        - name: created_from
+          in: query
+          schema: { type: string, format: date }
+        - name: created_to
+          in: query
+          schema: { type: string, format: date }
+        - name: sort
+          in: query
+          description: Поле сортування; префікс `-` означає спадання
+          schema: { type: string, example: '-created_at' }
+        - name: parent_id
+          in: query
+          description: Лише повторні запуски заданого експерименту
+          schema: { type: string }
+        - name: originals_only
+          in: query
+          description: Лише оригінали (без повторних запусків)
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Сторінка експериментів
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [experiments]
+      operationId: createExperiment
+      summary: Збереження чи імпорт експерименту
+      description: Зберігає конфігурацію або імпортує готовий експеримент із JSON без запуску обчислень.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperimentCreate'
+      responses:
+        '201':
+          description: Експеримент збережено
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /experiments/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [experiments]
+      operationId: getExperiment
+      summary: Експеримент з результатами
+      responses:
+        '200':
+          description: Експеримент
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperimentDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  responses:
+    BadRequest:
+      description: Некоректний запит або дані, що не пройшли валідацію
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Експеримент не знайдено
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: NEGATIVE_NOT_ALLOWED }
+            message: { type: string }
+            field: { type: string, description: "Поле, у якому виявлено помилку" }
+
+    MethodId:
+      type: string
+      enum: [ols, lad, lad_signs, lad_mmpp]
+      description: |
+        `ols` — МНК (2.1.1); `lad` — МСМ без обмежень (2.1.2);
+        `lad_signs` — МСМ з обмеженнями на знаки (2.1.3);
+        `lad_mmpp` — МСМ з обмеженнями, породженими ММПП (2.1.5).
+
+    NoiseDistribution:
+      type: string
+      enum: [normal, uniform, mixed]
+
+    NoiseConfig:
+      type: object
+      description: |
+        Випадковий фактор. Розподіл задається рівно одним з полів `distribution` або
+        `distributions`, СКВ — рівно одним з полів `sigma` або `sigmas`. Масиви задають
+        сітку: експеримент виконується для кожної комбінації distributions × sigmas.
+      allOf:
+        - oneOf:
+            - required: [distribution]
+            - required: [distributions]
+        - oneOf:
+            - required: [sigma]
+            - required: [sigmas]
+      properties:
+        distribution: { $ref: '#/components/schemas/NoiseDistribution' }
+        sigma:
+          type: number
+          minimum: 0
+          description: СКВ нормального розподілу
+        distributions:
+          type: array
+          minItems: 1
+          maxItems: 3
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/NoiseDistribution' }
+        sigmas:
+          type: array
+          minItems: 1
+          maxItems: 10
+          uniqueItems: true
+          items: { type: number, minimum: 0 }
+        c:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: Півширина рівномірного розподілу [-c, c]. Якщо не задано, c = σ√3 (формула 2.29).
+
+    Matrix:
+      type: array
+      description: Прямокутна числова матриця
+      items:
+        type: array
+        items: { type: number }
+
+    Interval:
+      type: array
+      description: |
+        Інтервал [min, max], min < max. У x_interval min ≥ 0 (вхідні змінні за постановкою
+        задачі невід'ємні); для lad_mmpp у theta_interval min ≥ 0.
+      minItems: 2
+      maxItems: 2
+      items: { type: number }
+
+    ExperimentMode:
+      type: string
+      enum: [operational, research]
+
+    MethodInfo:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/MethodId' }
+        name: { type: string }
+        section: { type: string, example: '2.1.2' }
+        requires:
+          type: array
+          items: { type: string, enum: [sign_constraints, expert_preferences] }
+        nonnegative_only:
+          type: boolean
+          description: Чи вимагає алгоритм невід'ємних коефіцієнтів θ
+        description: { type: string }
+
+    Recommendation:
+      type: object
+      properties:
+        recommended: { $ref: '#/components/schemas/MethodId' }
+        ranking:
+          type: array
+          items:
+            type: object
+            properties:
+              method: { $ref: '#/components/schemas/MethodId' }
+              expected_mean_measure: { type: number }
+              win_rate_vs_ols:
+                type: number
+                minimum: 0
+                maximum: 1
+                nullable: true
+                description: null для самого ols
+              experiments_used:
+                type: array
+                items: { type: string }
+        not_applicable:
+          type: array
+          items:
+            type: object
+            properties:
+              method: { $ref: '#/components/schemas/MethodId' }
+              reason: { type: string }
+        rationale: { type: string }
+
+    Preferences:
+      type: object
+      description: Рівно одне з полів `preference_matrix` або `expert_rankings`
+      properties:
+        preference_matrix:
+          type: array
+          description: Колективна матриця переваг; [i][j] = 1 означає перевагу фактора i над j
+          items:
+            type: array
+            items: { type: integer, enum: [0, 1] }
+        expert_rankings:
+          type: array
+          description: Для кожного експерта повний порядок факторів від найважливішого
+          items:
+            type: array
+            items: { type: integer, minimum: 0 }
+        num_factors:
+          type: integer
+          minimum: 2
+          description: Кількість факторів; потрібна для expert_rankings
+      oneOf:
+        - required: [preference_matrix]
+        - required: [expert_rankings, num_factors]
+
+    GraphRequest:
+      allOf:
+        - $ref: '#/components/schemas/Preferences'
+
+    GraphResponse:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items: { type: integer }
+        edges:
+          type: array
+          items:
+            type: object
+            properties:
+              from: { type: integer }
+              to: { type: integer }
+        is_acyclic: { type: boolean }
+        cycles:
+          type: array
+          description: Знайдені прості цикли (послідовності вершин)
+          items:
+            type: array
+            items: { type: integer }
+        constraints:
+          nullable: true
+          type: object
+          description: Система Bθ ≤ b; null, якщо виявлено цикли
+          properties:
+            B: { $ref: '#/components/schemas/Matrix' }
+            b:
+              type: array
+              items: { type: number }
+        message: { type: string }
+
+    GenerationConfig:
+      type: object
+      description: Параметри генерації даних (імітація активного експерименту)
+      required: [num_variables, theta_interval, x_interval]
+      properties:
+        num_variables: { type: integer, minimum: 1, maximum: 50 }
+        n_multiplier:
+          type: integer
+          minimum: 2
+          maximum: 5
+          description: |
+            Кратність: n / (кількість коефіцієнтів), тобто n/(r+1), а для моделі без вільного члена — n/r.
+            Потрібне, якщо не задано n.
+        n:
+          type: integer
+          minimum: 1
+          description: Кількість спостережень (без верхньої межі). Потрібне, якщо не задано n_multiplier.
+        theta_interval:
+          allOf:
+            - $ref: '#/components/schemas/Interval'
+          description: |
+            Діапазон модулів θ (DataGenerator): при positive_only = false модуль береться
+            рівномірно з інтервалу і множиться на випадковий знак ±1; при positive_only = true
+            θ ~ Uniform(min, max) без зміни знака.
+        x_interval:
+          allOf:
+            - $ref: '#/components/schemas/Interval'
+          description: |
+            Значення вхідних змінних x ~ Uniform(min, max). За постановкою задачі вхідні
+            змінні невід'ємні для всіх методів (x_j ∈ [a_j; b_j], a_j ≥ 0), тому min ≥ 0.
+        positive_only:
+          type: boolean
+          default: false
+          description: |
+            Невід'ємні коефіцієнти θ, разом із вільним членом (θ ~ Uniform(min, max), min ≥ 0),
+            для ols, lad і lad_signs; без нього знак θ випадковий. Для lad_mmpp коефіцієнти невід'ємні
+            завжди: при positive_only = true усі методи працюють на одних невід'ємних даних, а при
+            false lad_mmpp отримує окремі дані — ті самі A і шум, але θ за модулем
+            (див. GeneratedData.mmpp і RunResult.separate_mmpp_data).
+        theta0:
+          type: number
+          description: Фіксоване значення вільного члена (не задається для моделі без вільного члена)
+        include_intercept:
+          type: boolean
+          default: true
+          description: |
+            Чи містить модель вільний член. false — модель без вільного члена (приклад 2, примітка 2):
+            y = θ_1x_1 + … + θ_rx_r + E, матриця A без стовпця одиниць, r коефіцієнтів. Модель спільна
+            для всіх обраних методів; правильність знаків рахується для всіх коефіцієнтів.
+
+    ProvidedData:
+      type: object
+      description: |
+        Дані користувача. Потрібне рівно одне з полів `y` або `theta_true`. Необов'язкове поле
+        `E` задає реалізацію випадкової величини окремо від відгуку.
+      required: [A]
+      properties:
+        A:
+          allOf:
+            - $ref: '#/components/schemas/Matrix'
+          description: |
+            Матриця плану n×(r+1); перший стовпець складається з одиниць, решта — значення
+            вхідних змінних, які за постановкою задачі невід'ємні
+        y:
+          type: array
+          description: Вектор спостережень (реальний експеримент)
+          items: { type: number }
+        theta_true:
+          type: array
+          description: Істинні коефіцієнти; у цьому разі y імітується з шумом noise
+          items: { type: number }
+        E:
+          type: array
+          description: |
+            Реалізація випадкової величини (довжина n), задана окремо від відгуку. Спостереження
+            формуються як y + E (y — відгук без похибки) або A·theta_true + E. Параметри
+            noise тоді не задаються, repetitions = 1.
+          items: { type: number }
+
+    MmppSynthesis:
+      type: object
+      description: |
+        Параметри синтезу експертних переваг (підрозділ 2.2). За замовчуванням експерт
+        не пропускає пар і не помиляється. Під час збереження експерименту фактичні значення
+        записуються в конфігурацію.
+      properties:
+        sparsity:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0
+          description: Імовірність того, що пара факторів не буде порівняна експертом
+        error_rate:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0
+          description: Імовірність помилки експерта при порівнянні пари
+        compare_intercept:
+          type: boolean
+          default: false
+          description: |
+            Чи порівнюють синтетичні експерти й вільний член θ_0 з коефіцієнтами при вхідних змінних.
+            За замовчуванням ні: експерт порівнює фактори (множина (15) прикладу 2), рядок і стовпець
+            вільного члена в матриці переваг нульові. true підставляється для експериментів, збережених
+            до появи цього параметра, щоб їхній повторний запуск відтворював результати.
+
+    LinearConstraints:
+      type: object
+      required: [B, b]
+      properties:
+        B: { $ref: '#/components/schemas/Matrix' }
+        b:
+          type: array
+          items: { type: number }
+
+    RunConfig:
+      type: object
+      required: [methods, data_source, repetitions]
+      properties:
+        methods:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/MethodId' }
+        data_source:
+          type: string
+          enum: [generated, provided]
+        generation:
+          $ref: '#/components/schemas/GenerationConfig'
+        data:
+          $ref: '#/components/schemas/ProvidedData'
+        noise:
+          $ref: '#/components/schemas/NoiseConfig'
+        repetitions:
+          type: integer
+          minimum: 1
+          maximum: 200
+          description: Якщо передано готове y або E, дорівнює 1
+        sign_constraints:
+          type: array
+          description: |
+            Довжина r+1. Для lad_signs при data_source = provided (null — знак невідомий).
+            При generated знаки беруться з істинного θ (див. known_signs_share, intercept_sign_known).
+          items:
+            type: string
+            nullable: true
+            enum: ['+', '-']
+        known_signs_share:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 1
+          description: |
+            Для lad_signs при data_source = generated: частка коефіцієнтів при вхідних змінних,
+            знак яких відомий (обмеження θ ≥ 0 або θ ≤ 0 за істинним знаком). Які саме коефіцієнти
+            мають відомий знак, вибирається випадково в кожному повторенні.
+        intercept_sign_known:
+          type: boolean
+          default: false
+          description: Для lad_signs при data_source = generated — чи обмежувати також знак вільного члена
+        preferences:
+          $ref: '#/components/schemas/Preferences'
+        mmpp:
+          $ref: '#/components/schemas/MmppSynthesis'
+        extra_constraints:
+          $ref: '#/components/schemas/LinearConstraints'
+        accuracy_threshold:
+          type: number
+          default: 0.12
+          description: Поріг допустимої точності міри порівнянь
+        seed: { type: integer, format: int64, minimum: 0, maximum: 9223372036854775807 }
+        save: { type: boolean, default: false }
+        name: { type: string }
+        validate_only:
+          type: boolean
+          default: false
+          description: Лише перевірка даних без обчислень. Взаємовиключний з generate_only.
+        generate_only:
+          type: boolean
+          default: false
+          description: Лише генерація даних без обчислень. Взаємовиключний з validate_only.
+        return_data:
+          type: boolean
+          default: false
+          description: Повернути дані та граф разом з результатом (для малих серій)
+
+    RunRequest:
+      type: object
+      description: Рівно одне з полів `experiment_id` або `config`
+      properties:
+        experiment_id:
+          type: string
+          description: Повторний запуск або відтворення збереженого експерименту
+        config:
+          $ref: '#/components/schemas/RunConfig'
+      oneOf:
+        - required: [experiment_id]
+        - required: [config]
+
+    ValidationReport:
+      type: object
+      required: [valid, errors, warnings, checks]
+      properties:
+        valid: { type: boolean }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              code: { type: string }
+              message: { type: string }
+        warnings:
+          type: array
+          items: { type: string }
+        checks:
+          type: object
+          properties:
+            dimensions: { type: boolean }
+            ranges: { type: boolean }
+            nonnegativity: { type: boolean }
+            full_rank: { type: boolean }
+
+    GeneratedData:
+      type: object
+      required: [A, y]
+      properties:
+        A: { $ref: '#/components/schemas/Matrix' }
+        y:
+          type: array
+          items: { type: number }
+        theta:
+          type: array
+          nullable: true
+          description: Істинні коефіцієнти; null, якщо передано готове y
+          items: { type: number }
+        E:
+          type: array
+          nullable: true
+          description: |
+            Реалізація випадкового фактора E: згенерована або задана користувачем у config.data.E;
+            null, якщо передано готове y без E
+          items: { type: number }
+        preference_matrix:
+          type: array
+          description: Синтезована матриця переваг (лише для lad_mmpp)
+          items:
+            type: array
+            items: { type: integer }
+        mmpp:
+          type: object
+          description: |
+            Окремі дані lad_mmpp, якщо positive_only = false і разом із lad_mmpp обрано інші методи:
+            та сама матриця A і шум E, коефіцієнти за модулем, y = A·theta + E
+          properties:
+            theta:
+              type: array
+              items: { type: number }
+            y:
+              type: array
+              items: { type: number }
+        intercept:
+          type: boolean
+          description: false — модель без вільного члена (усі стовпці A — вхідні змінні); відсутнє — з вільним членом
+        seed: { type: integer }
+
+    SingleRunResult:
+      type: object
+      required: [status]
+      properties:
+        theta_hat:
+          type: array
+          nullable: true
+          description: null, якщо status = infeasible
+          items: { type: number }
+        status:
+          type: string
+          enum: [optimal, infeasible]
+        objective:
+          type: number
+          nullable: true
+          description: null, якщо status = infeasible
+        measure:
+          type: number
+          nullable: true
+          description: Міра порівнянь (2.19); обчислюється, якщо відомий theta_true
+        time_ms: { type: number }
+        all_signs_correct:
+          type: boolean
+          description: |
+            Чи правильно визначено знаки всіх коефіцієнтів при вхідних змінних θ_1…θ_r; вільний член
+            не враховується (нульова оцінка вважається правильним знаком; без розв'язку — false).
+            Лише для ols, lad, lad_signs і відомого theta_true.
+
+    SeriesResult:
+      type: object
+      required: [mean_measure]
+      description: Міри обчислюються за вдалими повтореннями; null, якщо вдалих немає.
+      properties:
+        mean_measure: { type: number, nullable: true }
+        min_measure: { type: number, nullable: true }
+        max_measure: { type: number, nullable: true }
+        win_rate_vs_ols:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+          description: |
+            Лише для методів, відмінних від ols; null, якщо немає жодного вдалого запуску МНК.
+            Для lad_mmpp на окремих даних (separate_mmpp_data) — проти МНК на тих самих даних lad_mmpp
+        share_within_threshold: { type: number, minimum: 0, maximum: 1 }
+        failed_runs: { type: integer }
+        mean_time_ms: { type: number }
+        cycle_detected_share:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Частка повторень, де виявлено цикли (лише для lad_mmpp)
+        all_signs_correct_runs:
+          type: integer
+          minimum: 0
+          description: |
+            Кількість повторень, у яких правильно визначено знаки всіх коефіцієнтів при вхідних змінних
+            θ_1…θ_r; вільний член не враховується (нульова оцінка вважається правильним знаком; невдалі
+            повторення — неправильні). Лише для ols, lad, lad_signs.
+        all_signs_correct_share:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: all_signs_correct_runs / repetitions
+
+    GridCell:
+      type: object
+      description: Результати однієї комбінації розподіл × σ
+      required: [distribution, sigma, results, best_method]
+      properties:
+        distribution:
+          allOf:
+            - $ref: '#/components/schemas/NoiseDistribution'
+          nullable: true
+          description: null, якщо шум не імітувався (готове y)
+        sigma:
+          type: number
+          nullable: true
+          description: null, якщо шум не імітувався (готове y)
+        results:
+          type: object
+          description: Ключі — ідентифікатори алгоритмів
+          additionalProperties:
+            oneOf:
+              - $ref: '#/components/schemas/SingleRunResult'
+              - $ref: '#/components/schemas/SeriesResult'
+        best_method:
+          allOf:
+            - $ref: '#/components/schemas/MethodId'
+          nullable: true
+          description: Метод з найменшою мірою в цій комбінації (як BestModel)
+
+    GridCellInput:
+      type: object
+      description: Комбінація розподіл × σ для імпорту (без best_method — його обчислює сервер)
+      required: [results]
+      properties:
+        distribution:
+          allOf:
+            - $ref: '#/components/schemas/NoiseDistribution'
+          nullable: true
+        sigma: { type: number, minimum: 0, nullable: true }
+        results:
+          type: object
+          additionalProperties:
+            oneOf:
+              - $ref: '#/components/schemas/SingleRunResult'
+              - $ref: '#/components/schemas/SeriesResult'
+
+    RunResult:
+      type: object
+      required: [experiment_id, seed, results, grid]
+      properties:
+        experiment_id:
+          type: string
+          nullable: true
+          description: |
+            Заповнене, якщо save = true або запуск виконано за experiment_id
+            (для повторного запуску — ідентифікатор нового експерименту-повтору)
+        parent_id:
+          type: string
+          nullable: true
+          description: Оригінал, якщо результат збережено як повторний запуск
+        seed: { type: integer }
+        results:
+          type: object
+          description: Результати першої комбінації розподіл × σ; ключі — ідентифікатори алгоритмів
+          additionalProperties:
+            oneOf:
+              - $ref: '#/components/schemas/SingleRunResult'
+              - $ref: '#/components/schemas/SeriesResult'
+        grid:
+          type: array
+          description: Результати кожної комбінації distributions × sigmas (для одного розподілу й σ — одна)
+          items: { $ref: '#/components/schemas/GridCell' }
+        separate_mmpp_data:
+          type: boolean
+          description: |
+            true, якщо lad_mmpp працював на окремих даних (positive_only = false разом з іншими методами):
+            міри lad_mmpp та інших методів отримано на різних даних
+        data:
+          $ref: '#/components/schemas/GeneratedData'
+        graph:
+          $ref: '#/components/schemas/GraphResponse'
+
+    ExperimentSummary:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        mode: { $ref: '#/components/schemas/ExperimentMode' }
+        methods:
+          type: array
+          items: { $ref: '#/components/schemas/MethodId' }
+        seed:
+          type: integer
+          nullable: true
+          description: null для імпортованого експерименту, який ще не запускали
+        parent_id:
+          type: string
+          nullable: true
+          description: Оригінал, якщо експеримент є повторним запуском
+        created_at: { type: string, format: date-time }
+        summary:
+          type: object
+          description: Стислі показники
+          properties:
+            mean_measure:
+              type: object
+              description: Середня міра (або міра одиночного запуску) за методами, усереднена за комбінаціями сітки
+              additionalProperties: { type: number }
+            best_method:
+              allOf:
+                - $ref: '#/components/schemas/MethodId'
+              nullable: true
+              description: Метод найкращої моделі експерименту
+
+    BestModel:
+      type: object
+      description: |
+        Найкраща модель експерименту, обрана сервером після збереження результатів.
+        Критерії за пріоритетом (менше — краще): `mean_measure` (серія повторень),
+        `measure` (одиночний запуск з відомим theta_true), `residual_mae` (середній
+        модуль залишків |y − Aθ̂|; лише коли θ невідоме, критерій зміщений на користь МСМ).
+        Для сітки розподіл × σ оцінка методу — середнє його оцінок за комбінаціями,
+        а theta_hat = null.
+      properties:
+        method: { $ref: '#/components/schemas/MethodId' }
+        criterion:
+          type: string
+          enum: [mean_measure, measure, residual_mae]
+        score: { type: number }
+        theta_hat:
+          type: array
+          nullable: true
+          description: Оцінка θ найкращої моделі (лише для одиночного запуску)
+          items: { type: number }
+        ranking:
+          type: array
+          items:
+            type: object
+            properties:
+              method: { $ref: '#/components/schemas/MethodId' }
+              score: { type: number }
+        updated_at: { type: string, format: date-time }
+
+    ExperimentList:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ExperimentSummary' }
+        total: { type: integer }
+
+    ExperimentDetail:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        mode: { $ref: '#/components/schemas/ExperimentMode' }
+        parent_id:
+          type: string
+          nullable: true
+          description: Оригінал, якщо експеримент є повторним запуском
+        parent_name:
+          type: string
+          nullable: true
+          description: Назва оригіналу
+        reruns:
+          type: array
+          description: Повторні запуски цього експерименту (у порядку створення)
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              created_at: { type: string, format: date-time }
+        config: { $ref: '#/components/schemas/RunConfig' }
+        seed:
+          type: integer
+          nullable: true
+          description: null для імпортованого експерименту, який ще не запускали
+        data:
+          allOf:
+            - $ref: '#/components/schemas/GeneratedData'
+          nullable: true
+          description: |
+            Дані оперативного запуску, першого повторення серії (якщо return_data = true)
+            або імпортовані; null, якщо дані не зберігались
+        results:
+          type: object
+          description: Результати першої комбінації розподіл × σ
+          additionalProperties:
+            oneOf:
+              - $ref: '#/components/schemas/SingleRunResult'
+              - $ref: '#/components/schemas/SeriesResult'
+        grid:
+          type: array
+          description: Результати кожної комбінації distributions × sigmas
+          items: { $ref: '#/components/schemas/GridCell' }
+        graph:
+          allOf:
+            - $ref: '#/components/schemas/GraphResponse'
+          nullable: true
+          description: Граф переваг (лише для lad_mmpp, коли збережено data)
+        best_model:
+          allOf:
+            - $ref: '#/components/schemas/BestModel'
+          nullable: true
+          description: null, якщо результатів немає або жоден критерій не обчислюється
+        created_at: { type: string, format: date-time }
+
+    ExperimentCreate:
+      type: object
+      required: [name, mode, config]
+      properties:
+        name: { type: string }
+        mode: { $ref: '#/components/schemas/ExperimentMode' }
+        config: { $ref: '#/components/schemas/RunConfig' }
+        data:
+          type: object
+          description: |
+            Для оперативного режиму. Додаткові поля (наприклад, E, preference_matrix)
+            зберігаються без змін; поле delta зі старого формату у відповідях повертається як E.
+          required: [A, y]
+          additionalProperties: true
+          properties:
+            A: { $ref: '#/components/schemas/Matrix' }
+            y:
+              type: array
+              items: { type: number }
+            theta:
+              type: array
+              items: { type: number }
+        results:
+          type: object
+          description: |
+            Для імпорту результатів з JSON. Ключі — ідентифікатори алгоритмів (MethodId),
+            значення — SingleRunResult або SeriesResult (додаткові поля дозволені).
+            Зберігаються як одна комбінація з першим розподілом і σ конфігурації.
+            Не більше одного з полів results або grid.
+          additionalProperties:
+            oneOf:
+              - $ref: '#/components/schemas/SingleRunResult'
+              - $ref: '#/components/schemas/SeriesResult'
+        grid:
+          type: array
+          minItems: 1
+          description: Імпорт результатів за комбінаціями розподіл × σ (наприклад, з ExperimentDetail.grid)
+          items: { $ref: '#/components/schemas/GridCellInput' }

@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% set section = 'experiments' %}
+{% block title %}Експерименти{% endblock %}
+{% block content %}
+<h1>Збережені експерименти</h1>
+
+<form class="grid filters" hx-get="/ui/experiments/table" hx-trigger="change" hx-target="#experiment-table"
+      hx-push-url="false">
+  <label>Режим
+    <select name="mode">
+      <option value="">усі</option>
+      {% for m in modes %}<option value="{{ m }}" {% if m == mode %}selected{% endif %}>{{ MODE_NAMES[m] }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Метод
+    <select name="method">
+      <option value="">усі</option>
+      {% for m in methods %}<option value="{{ m }}" {% if m == method %}selected{% endif %}>{{ m|method }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Експерименти
+    <select name="kind">
+      <option value="">усі, разом із повторами</option>
+      <option value="originals" {% if kind == 'originals' %}selected{% endif %}>лише оригінали</option>
+    </select>
+  </label>
+</form>
+
+<div id="experiment-table">
+  {% include 'partials/experiment_table.html' %}
+</div>
+{% endblock %}

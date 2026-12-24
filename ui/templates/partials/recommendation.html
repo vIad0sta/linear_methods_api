@@ -1,0 +1,26 @@
+<article>
+  <header>Рекомендовано: <strong>{{ rec.recommended|method }}</strong></header>
+  <p>{{ rec.rationale }}</p>
+  <div class="overflow-auto">
+  <table class="striped">
+    <thead><tr><th>Метод</th><th>Очікувана міра</th><th>Перемоги над МНК</th><th>Експерименти</th></tr></thead>
+    <tbody>
+      {% for item in rec.ranking %}
+      <tr {% if loop.first %}class="best"{% endif %}>
+        <td>{{ item.method|method }}</td>
+        <td>{{ item.expected_mean_measure|num }}</td>
+        <td>{{ item.win_rate_vs_ols|pct }}</td>
+        <td>
+          {% for eid in item.experiments_used %}<a href="/ui/experiments/{{ eid }}">{{ loop.index }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if rec.not_applicable %}
+  <p class="muted">Не застосовні:
+    {% for item in rec.not_applicable %}{{ item.method|method }} — {{ item.reason }}{% if not loop.last %}; {% endif %}{% endfor %}
+  </p>
+  {% endif %}
+</article>

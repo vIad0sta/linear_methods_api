@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+{% set section = 'experiments' %}
+{% block title %}{{ detail.name }}{% endblock %}
+{% block content %}
+<hgroup>
+  <h1>{{ detail.name }}</h1>
+  <p>
+    {{ MODE_NAMES.get(detail.mode, detail.mode)|capitalize }} режим
+    · початкове значення генератора: {{ detail.seed if detail.seed is not none else '—' }}
+    · створено {{ detail.created_at.strftime('%Y-%m-%d %H:%M') }} (UTC)
+  </p>
+</hgroup>
+{% if detail.parent_id %}
+<p class="rerun-of">Повторний запуск експерименту
+  «<a href="/ui/experiments/{{ detail.parent_id }}">{{ detail.parent_name or detail.parent_id }}</a>»
+  з тією самою конфігурацією та початковим значенням генератора.</p>
+{% endif %}
+
+<div class="actions">
+  <button hx-post="/ui/experiments/{{ detail.id }}/rerun" hx-target="#results">Повторити запуск</button>
+  <a href="/ui/experiments" role="button" class="outline">До списку</a>
+</div>
+
+{% if detail.best_model %}
+{% set best = detail.best_model %}
+<article class="best-model">
+  <header><strong>Найкраща модель:</strong> {{ best.method|method }}</header>
+  <p>
+    Критерій: {{ CRITERION_NAMES.get(best.criterion, best.criterion) }}
+    {% if best.criterion == 'residual_mae' %}<small class="muted">(істинні коефіцієнти невідомі; критерій сприяє методу найменших модулів)</small>{% endif %}
+    {% if detail.grid|length > 1 %}<small class="muted">(середнє за комбінаціями розподілу та СКВ)</small>{% endif %}
+    = <strong>{{ best.score|num }}</strong>
+  </p>
+  {% if best.theta_hat %}<p>Оцінки коефіцієнтів: <code>{% for t in best.theta_hat %}{{ t|num(4) }}{% if not loop.last %}; {% endif %}{% endfor %}</code></p>{% endif %}
+  <p class="muted">Рейтинг: {% for r in best.ranking %}{{ r.method|method }} — {{ r.score|num }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+</article>
+{% endif %}
+
+<section id="results">
+  {% if view %}
+    {% include 'partials/results.html' %}
+  {% else %}
+    <p class="muted">Результатів ще немає — натисніть «Повторити запуск».</p>
+  {% endif %}
+</section>
+
+{% if detail.reruns %}
+<details open>
+  <summary>Повторні запуски ({{ detail.reruns|length }})</summary>
+  <table class="compact">
+    <thead><tr><th>Назва</th><th>Створено (UTC)</th></tr></thead>
+    <tbody>
+      {% for r in detail.reruns %}
+      <tr><td><a href="/ui/experiments/{{ r.id }}">{{ r.name }}</a></td><td>{{ r.created_at.strftime('%Y-%m-%d %H:%M') }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endif %}
+
+<details>
+  <summary>Конфігурація</summary>
+  <table class="compact config-summary">
+    <tbody>
+      {% for label, value in summary %}
+      <tr><th scope="row">{{ label }}</th><td>{{ value }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endblock %}

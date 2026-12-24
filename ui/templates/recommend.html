@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% set section = 'recommend' %}
+{% block title %}Рекомендація{% endblock %}
+{% block content %}
+<hgroup>
+  <h1>Рекомендація методу</h1>
+  <p>За результатами збережених дослідницьких експериментів із близькими параметрами задачі.</p>
+</hgroup>
+
+<form hx-get="/ui/recommend/result" hx-target="#recommendation" onsubmit="event.preventDefault()"
+      hx-trigger="submit">
+  <div class="grid">
+    <label>Кількість коефіцієнтів (без вільного члена) <input type="number" name="num_coefficients" value="5" min="1" max="50"></label>
+    <label>Кратність кількості спостережень
+      <select name="n_multiplier">
+        {% for k in range(2, 6) %}<option value="{{ k }}" {% if k == 3 %}selected{% endif %}>{{ k }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Розподіл випадкового фактора
+      <select name="noise_distribution">
+        {% for d in distributions %}<option value="{{ d }}">{{ d|dist }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Середньоквадратичне відхилення <input type="number" step="any" min="0" name="sigma" value="2"></label>
+  </div>
+  <fieldset class="grid">
+    <label><input type="checkbox" name="has_sign_info" value="true" role="switch"> Знаки коефіцієнтів відомі</label>
+    <label><input type="checkbox" name="has_expert_info" value="true" role="switch"> Є експертні переваги</label>
+    <label><input type="checkbox" name="nonnegative" value="true" role="switch"> Коефіцієнти невід'ємні</label>
+  </fieldset>
+  <div class="grid">
+    <label>Частка пропусків експерта <input type="number" step="any" min="0" max="1" name="sparsity" placeholder="необов'язково"></label>
+    <label>Частка помилок експерта <input type="number" step="any" min="0" max="1" name="error_rate" placeholder="необов'язково"></label>
+  </div>
+  <button type="submit">Підібрати метод</button>
+</form>
+
+<section id="recommendation" aria-live="polite"></section>
+{% endblock %}

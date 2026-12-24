@@ -1,0 +1,41 @@
+{# Таблиця результатів однієї комбінації: results (метод -> результат), view (results_view) #}
+<div class="overflow-auto">
+{% if view.single %}
+<table class="striped">
+  <thead><tr><th>Метод</th><th>Статус</th><th>Цільова функція</th><th>Міра порівнянь</th><th title="Чи правильно визначено знаки всіх коефіцієнтів при вхідних змінних (вільний член не враховується)">Знаки коефіцієнтів</th><th>Час, мс</th><th>Оцінки коефіцієнтів</th></tr></thead>
+  <tbody>
+    {% for method, r in results.items() %}
+    <tr {% if method == view.best %}class="best"{% endif %}>
+      <td>{{ method|method }}</td>
+      <td>{% if r.status == 'optimal' %}оптимальний{% else %}<span class="bad">немає розв'язку</span>{% endif %}</td>
+      <td>{{ r.objective|num }}</td>
+      <td>{{ r.measure|num }}</td>
+      <td>{% if r.all_signs_correct is sameas true %}<span class="ok">усі вірні</span>{% elif r.all_signs_correct is sameas false %}<span class="bad">є помилки</span>{% else %}—{% endif %}</td>
+      <td>{{ r.time_ms|num(1) }}</td>
+      <td><code>{% if r.theta_hat %}{% for t in r.theta_hat %}{{ t|num(3) }}{% if not loop.last %}; {% endif %}{% endfor %}{% else %}—{% endif %}</code></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<table class="striped">
+  <thead><tr><th>Метод</th><th>Середня міра</th><th>Мінімальна</th><th>Максимальна</th><th>Перемоги над МНК</th><th>У межах порогу</th><th title="Кількість повторень, у яких правильно визначено знаки всіх коефіцієнтів при вхідних змінних (вільний член не враховується)">Усі знаки вірні</th><th>Невдалих</th><th>Час, мс</th><th>Цикли переваг</th></tr></thead>
+  <tbody>
+    {% for method, r in results.items() %}
+    <tr {% if method == view.best %}class="best"{% endif %}>
+      <td>{{ method|method }}</td>
+      <td>{{ r.mean_measure|num }}</td>
+      <td>{{ r.min_measure|num }}</td>
+      <td>{{ r.max_measure|num }}</td>
+      <td>{{ r.win_rate_vs_ols|pct }}</td>
+      <td>{{ r.share_within_threshold|pct }}</td>
+      <td>{% if r.all_signs_correct_share is number %}{{ r.all_signs_correct_runs }} ({{ r.all_signs_correct_share|pct }}){% else %}—{% endif %}</td>
+      <td>{{ r.failed_runs if r.failed_runs is not none else '—' }}</td>
+      <td>{{ r.mean_time_ms|num(1) }}</td>
+      <td>{{ r.cycle_detected_share|pct }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</div>

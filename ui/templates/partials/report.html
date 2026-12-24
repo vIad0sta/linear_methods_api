@@ -1,0 +1,10 @@
+{% if report.valid %}
+<p class="report-status ok">✓ Конфігурація коректна</p>
+{% else %}
+<p class="report-status bad">✗ Конфігурація некоректна</p>
+<ul class="issues">
+  {% for e in report.errors %}
+  <li data-code="{{ e.code }}"><strong>{{ e.field|field }}:</strong> {{ e.message }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
